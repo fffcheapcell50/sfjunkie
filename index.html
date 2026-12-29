@@ -204,6 +204,7 @@ dialog#dup{width:900px;max-width:94vw;max-height:90vh;overflow:auto}
  <b>목록 아래 막대</b>: 정렬·보기·종류·별. <b>+자세히</b>는 파일명 / 가로x세로-크기 / 수정 시간 / 촬영일 / 초점거리·F값·셔터·ISO<br>
  <b>날짜·방향·화면비·초점거리·파일 유형</b>(왼쪽): 처음엔 닫혀 있어요. 제목을 눌러 열기. 날짜는 촬영일(없으면 수정 시간) 기준<br>
  <b>연결폴더 열기</b>: 파일 우클릭 → 그 파일이 든 폴더로 이동<br>
+ <b>다시 열기</b>: 크롬·엣지는 허용돼 있으면 켜자마자 마지막 폴더를 열어요. 사진 속 정보는 적어두고 새로 생기거나 바뀐 파일만 읽어요<br>
  <b>되돌리기</b>: <kbd>Ctrl+Z</kbd> (태그·등급·색)</p>
  <p>태그는 이 브라우저 안에 저장돼요. 브라우저 데이터를 지우면 사라지니 <b>백업 저장</b>을 가끔 눌러주세요.<br>항상 <b>같은 최상위 폴더</b>를 열어야 태그가 그대로 보여요.</p>
  <form method="dialog"><button>닫기</button></form>
@@ -688,14 +689,16 @@ async function readOne(it){
 let metaLeft=0;
 async function readMeta(g){
  /* 용량·수정 시각 먼저 (폴더 숫자가 빨리 나오게), 그 다음 속 정보 */
- for(const it of items){if(g!==gen)return;if(it.meta)continue;try{const f=await it.get();it.size=f.size;it.mtime=f.lastModified}catch{it.size=0}}
+ const key='meta:'+root,old=(await dbGet(key))||{},list=items;
+ const keepMeta=()=>dbSet(key,Object.fromEntries(list.filter(i=>i.meta?.w&&i.meta.mtime).map(i=>[i.path,i.meta])));
+ for(const it of list){if(g!==gen)return;if(it.meta)continue;try{const f=await it.get();it.size=f.size;it.mtime=f.lastModified;const c=old[it.path];if(c&&c.size===f.size&&c.mtime===f.lastModified)it.meta=c}catch{it.size=0}}
  if(g!==gen)return;sized=g;renderLeft();
  const todo=items.filter(i=>!i.meta);metaLeft=todo.length;let n=0;
  for(const it of todo){
   await readOne(it);if(g!==gen)return;metaLeft--;
-  if(++n%200===0){[...$('grid').children].forEach(badge);renderLeft();status()}
+  if(++n%200===0){keepMeta();[...$('grid').children].forEach(badge);renderLeft();status()}
  }
- metaLeft=0;render();
+ metaLeft=0;keepMeta();render();
 }
 /* 정렬·보기 */
 const ui=()=>S.ui??={sort:'name',desc:false,show:'name',rmin:0};
@@ -972,7 +975,7 @@ function renderLeft(){
  none.dataset.pin=' none';none.onclick=()=>{S.filter.none=!S.filter.none;save();render()};L.append(none);
  const names=[...new Set([...S.groups.filter(open_).flatMap(g=>g.tags),...parentNames(),...inDir.flatMap(tagsOf)])];
  const box=el('div',{className:'tags'});
- names.forEach(t=>{const b=fbtn('tag',t,[`${t} ${count(x=>x.tags.includes(t))}`],'');b.dataset.pin=t;b.oncontextmenu=e=>tagPopup(e,t);box.append(b)});
+ names.forEach(t=>{const b=fbtn('tag',t,[`${t} (${count(x=>x.tags.includes(t))})`],'');b.dataset.pin=t;b.oncontextmenu=e=>tagPopup(e,t);box.append(b)});
  L.append(box);shutters(L);L.scrollTop=top;
 }
 function draggable(node,info){
@@ -1985,7 +1988,9 @@ document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement
  if(!S.keep)S.filter=emptyFilter();
  render();
  const last=await dbGet('last');
- if(last){const b=$('reopen');b.hidden=false;b.textContent=`↻ ${last.name} 다시 열기`;b.onclick=async()=>{try{if(await last.requestPermission({mode:'read'})==='granted')await openHandle(last)}catch{alert('폴더를 열 수 없어요. 폴더 열기로 다시 선택해 주세요.')}}}
+ if(last){const b=$('reopen');b.hidden=false;b.textContent=`↻ ${last.name} 다시 열기`;b.onclick=async()=>{try{if(await last.requestPermission({mode:'read'})==='granted')await openHandle(last)}catch{alert('폴더를 열 수 없어요. 폴더 열기로 다시 선택해 주세요.')}}
+  /* 이미 허용돼 있으면 누르지 않아도 열기 (크롬·엣지) */
+  try{if(!root&&await last.queryPermission?.({mode:'read'})==='granted'&&!root)await openHandle(last)}catch(e){console.warn(e);status()}}
 })();
 </script>
 </body>
